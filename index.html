@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>建築基地 3D 模產生器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+    <style>
+        #map { height: 600px; border-radius: 12px; cursor: crosshair; z-index: 1; }
+        .loading-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.9);
+            z-index: 9999;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            color: white;
+            text-align: center;
+        }
+        .leaflet-draw-toolbar { display: none; }
+        .btn-drawing-active {
+            background-color: #22c55e !important;
+            transform: scale(1.1);
+            box-shadow: 0 0 15px rgba(34, 197, 94, 0.5);
+        }
+        .info-tip {
+            font-size: 11px;
+            line-height: 1.6;
+            color: #64748b;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen font-sans text-slate-900">
+
+    <!-- 載入動畫 -->
+    <div id="loading" class="loading-overlay">
+        <div class="animate-spin rounded-full h-16 w-16 border-t-4 border-blue-500 mb-6"></div>
+        <p class="text-2xl font-bold mb-2">幾何特徵運算中</p>
+        <p id="loading-status" class="text-blue-400 font-mono animate-pulse">正在向 OpenStreetMap 請求數據...</p>
+        <p class="text-slate-500 text-xs mt-4">若超過 30 秒無回應，請點擊下載按鈕重試</p>
+    </div>
+
+    <div class="max-w-7xl mx-auto p-4 md:p-8">
+        <header class="flex justify-between items-start mb-6">
+            <div>
+                <h1 class="text-3xl font-black text-slate-900 tracking-tight">建築基地 3D 模產生器</h1>
+                <p class="text-slate-500 font-medium italic">建築物、道路系統網格</p>
+            </div>
+            <div class="text-right">
+                <div class="inline-flex flex-col items-end bg-white border border-slate-200 px-3 py-2 rounded-xl shadow-sm">
+                    <span class="text-[10px] font-bold text-blue-600">V5.1 PRO</span>
+                    <span class="text-[9px] text-slate-400 mt-0.5">developed by Yuntech AID Lee, Ching-Han</span>
+                    <span class="text-[10px] text-slate-600 font-bold mt-0.5">雲科建築 李京翰</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 xl:grid-cols-4 gap-6">
+            <div class="xl:col-span-1 space-y-6">
+                <!-- 搜尋面板 -->
+                <div class="bg-white p-6 rounded-2xl shadow-xl border border-slate-200">
+                    <h2 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        地理定位
+                    </h2>
+                    <div class="flex gap-2">
+                        <input id="addressSearch" type="text" placeholder="地址、座標、地標..." class="w-full border-slate-200 border rounded-lg px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                        <button onclick="searchAddress()" class="bg-slate-800 text-white px-4 py-2 rounded-lg hover:bg-slate-700 transition active:scale-95 text-sm font-bold shrink-0">搜尋</button>
+                    </div>
+                </div>
+
+                <!-- 參數面板 -->
+                <div class="bg-white p-6 rounded-2xl shadow-xl border border-slate-200">
+                    <h2 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        進階生成參數
+                    </h2>
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider">建築預設總高度 (m)</label>
+                            <input id="defaultHeight" type="number" value="12" class="mt-1 w-full border-slate-200 border rounded-lg px-4 py-2 text-sm font-mono focus:ring-2 focus:ring-blue-500 outline-none">
+                            <p class="text-[10px] text-slate-400 mt-1">針對完全「缺高度資料」的建物</p>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider">樓層預設高度 (m)</label>
+                            <input id="floorHeight" type="number" value="3" step="0.1" class="mt-1 w-full border-slate-200 border rounded-lg px-4 py-2 text-sm font-mono focus:ring-2 focus:ring-blue-500 outline-none">
+                            <p class="text-[10px] text-slate-400 mt-1">若僅有樓層資訊，則以此值乘算</p>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider">巷弄最小寬度 (m)</label>
+                            <input id="roadWidth" type="number" value="4" class="mt-1 w-full border-slate-200 border rounded-lg px-4 py-2 text-sm font-mono focus:ring-2 focus:ring-blue-500 outline-none">
+                            <p class="text-[10px] text-slate-400 mt-1">系統將依路網等級動態調整寬度</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 下載區域與提示 -->
+                <div class="space-y-4">
+                    <div class="bg-white p-6 rounded-2xl shadow-xl border border-blue-100">
+                        <button id="downloadBtn" disabled onclick="generate3DModel()" class="w-full bg-blue-600 text-white font-bold py-4 rounded-xl hover:bg-blue-700 shadow-lg transition-all cursor-pointer flex flex-col items-center justify-center disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed">
+                            <span id="btnText">下載 3D 模型 (OBJ)</span>
+                            <span id="btnSubtext" class="text-[10px] font-normal opacity-80 mt-1">請先於地圖框選範圍</span>
+                        </button>
+                    </div>
+
+                    <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                        <div class="info-tip flex gap-2">
+                            <svg class="w-4 h-4 shrink-0 text-amber-500 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                            <span>若下載時彈出「伺服器忙碌」或「連線逾時」，請等待 30 秒後直接再次點擊下載即可。</span>
+                        </div>
+                        <div class="info-tip flex gap-2">
+                            <svg class="w-4 h-4 shrink-0 text-blue-500 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                            <span>Rhino 優化建議：若網格有黑影，請執行 <code class="bg-slate-200 px-1 rounded text-slate-900">Unweld</code> 指令（角度為 0）即可修正。</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 地圖區域 -->
+            <div class="xl:col-span-3 relative flex flex-col">
+                <div id="map" class="shadow-2xl border-4 border-white flex-grow"></div>
+                
+                <div class="absolute top-4 right-4 z-[1000] flex flex-col gap-2">
+                    <button id="drawToolBtn" onclick="startDrawing()" title="框選範圍" class="bg-blue-600 text-white p-3 rounded-full shadow-lg hover:bg-blue-700 active:scale-95 transition-all duration-300">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 7V4h3m10 0h3v3M4 17v3h3m10 0h3v3M9 4h6M4 9v6m16-6v6M9 20h6" />
+                        </svg>
+                    </button>
+                    <button id="clearToolBtn" onclick="clearSelection()" title="清除選取" class="bg-white text-slate-600 p-3 rounded-full shadow-lg hover:bg-red-50 hover:text-red-600 transition">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                    </button>
+                </div>
+
+                <div class="mt-3 flex justify-between items-start px-1">
+                    <div></div>
+                    <div class="text-[11px] text-slate-400 font-mono text-right">Coordinate System: Web Mercator (m) | Source: OpenStreetMap</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let map, editableLayers, selectedBounds = null;
+        let drawHandler = null;
+        const ENDPOINTS = [
+            'https://overpass-api.de/api/interpreter',
+            'https://lz4.overpass-api.de/api/interpreter',
+            'https://z.overpass-api.de/api/interpreter'
+        ];
+
+        window.onload = function() {
+            map = L.map('map', { zoomControl: false }).setView([23.693, 120.533], 16);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap'
+            }).addTo(map);
+            
+            editableLayers = new L.FeatureGroup();
+            map.addLayer(editableLayers);
+
+            map.on(L.Draw.Event.CREATED, (e) => {
+                editableLayers.clearLayers();
+                editableLayers.addLayer(e.layer);
+                selectedBounds = e.layer.getBounds();
+                stopDrawingUI();
+                updateUI();
+            });
+        };
+
+        function startDrawing() { 
+            const btn = document.getElementById('drawToolBtn');
+            btn.classList.add('btn-drawing-active');
+            drawHandler = new L.Draw.Rectangle(map, { 
+                shapeOptions: { color: '#22c55e', weight: 2, fillOpacity: 0.1 } 
+            });
+            drawHandler.enable(); 
+        }
+
+        function stopDrawingUI() {
+            const btn = document.getElementById('drawToolBtn');
+            btn.classList.remove('btn-drawing-active');
+        }
+
+        function clearSelection() { 
+            editableLayers.clearLayers(); 
+            selectedBounds = null; 
+            updateUI(); 
+        }
+
+        function updateUI() {
+            const btn = document.getElementById('downloadBtn');
+            const subtext = document.getElementById('btnSubtext');
+            if (selectedBounds) {
+                btn.disabled = false;
+                subtext.innerText = "範圍已確認，點擊下載模型";
+            } else {
+                btn.disabled = true;
+                subtext.innerText = "請先於地圖框選範圍";
+            }
+        }
+
+        async function searchAddress() {
+            const q = document.getElementById('addressSearch').value;
+            if(!q) return;
+            try {
+                const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}`);
+                const data = await res.json();
+                if(data.length > 0) map.setView([data[0].lat, data[0].lon], 17);
+            } catch (e) { console.error(e); }
+        }
+
+        function project(lat, lon, center) {
+            const R = 6378137;
+            const dLat = (lat - center.lat) * Math.PI / 180;
+            const dLon = (lon - center.lng) * Math.PI / 180;
+            return { x: dLon * R * Math.cos(center.lat * Math.PI / 180), y: dLat * R };
+        }
+
+        function getSmartRoadWidth(tags, defaultMin) {
+            if (tags.width) {
+                const w = parseFloat(tags.width);
+                if (!isNaN(w)) return w;
+            }
+            if (tags.lanes) {
+                const l = parseInt(tags.lanes);
+                if (!isNaN(l)) return l * 3.5 + 1; 
+            }
+            const type = tags.highway;
+            switch(type) {
+                case 'motorway': return 25;
+                case 'trunk': return 20;
+                case 'primary': return 15;
+                case 'secondary': return 12;
+                case 'tertiary': return 10;
+                case 'residential': return 6;
+                case 'service': return 4;
+                case 'footway':
+                case 'pedestrian':
+                case 'path': return 2;
+                default: return defaultMin;
+            }
+        }
+
+        async function generate3DModel() {
+            if (!selectedBounds) return;
+            const loading = document.getElementById('loading');
+            const statusText = document.getElementById('loading-status');
+            loading.style.display = 'flex';
+            statusText.innerText = "正在連線至 OSM 數據端點...";
+            
+            const b = selectedBounds;
+            const center = b.getCenter();
+            const bbox = `${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`;
+            const query = `[out:json][timeout:30];(way["building"](${bbox});relation["building"](${bbox});way["highway"](${bbox}););out body;>;out skel qt;`;
+
+            let data = null;
+            let errorMsg = "";
+
+            for (let url of ENDPOINTS) {
+                try {
+                    statusText.innerText = `正在向 OSM 請求地理資訊數據...`;
+                    const res = await fetch(url, { 
+                        method: 'POST', 
+                        body: query,
+                        signal: AbortSignal.timeout(30000) 
+                    });
+                    
+                    if (res.ok) { 
+                        statusText.innerText = `解析數據並建構路網與幾何...`;
+                        data = await res.json(); 
+                        break; 
+                    } else if (res.status === 429 || res.status === 403) {
+                        errorMsg = "【伺服器忙碌】\n請求過於頻繁，請等待 1 分鐘後再次點擊下載。";
+                    }
+                } catch (e) { 
+                    if (e.name === 'TimeoutError') {
+                        errorMsg = "【連線逾時】\n伺服器排隊過久，請再次點擊下載按鈕重試。";
+                    } else {
+                        errorMsg = "【連線異常】\n無法獲取地理數據，請檢查網路狀態。";
+                    }
+                }
+            }
+
+            if (data) {
+                if (data.elements.length > 5) {
+                    const model = processToOBJ(data, center);
+                    download(model, "site_model.obj");
+                } else {
+                    alert("【找不到數據】\n選取範圍內無建築或道路資訊，請更換位置。");
+                }
+            } else {
+                alert(errorMsg || "伺服器無回應，請重新點擊重試。");
+            }
+            loading.style.display = 'none';
+        }
+
+        function processToOBJ(data, center) {
+            const nodes = {};
+            data.elements.filter(e => e.type === 'node').forEach(n => nodes[n.id] = project(n.lat, n.lon, center));
+            
+            // 讀取參數
+            const defTotalH = parseFloat(document.getElementById('defaultHeight').value) || 12;
+            const singleFloorH = parseFloat(document.getElementById('floorHeight').value) || 3;
+            const minRoadW = parseFloat(document.getElementById('roadWidth').value) || 4;
+
+            let obj = "# Generated by Architectural Site 3D Generator\n# Instruction: For smooth shading or overlapping issues in Rhino, use 'Unweld' (angle=0).\n";
+            let vCount = 1;
+
+            const buildings = data.elements.filter(e => e.type === 'way' && e.tags?.building);
+            const roads = data.elements.filter(e => e.type === 'way' && e.tags?.highway);
+
+            buildings.forEach((way, idx) => {
+                const pts = way.nodes.map(id => nodes[id]).filter(p => !!p);
+                if (pts.length < 3) return;
+                obj += `o building_${way.id || idx}\n`;
+                
+                let h = defTotalH;
+                
+                // 優先權 1: OSM height 標籤
+                if (way.tags.height) {
+                    h = parseFloat(way.tags.height) || defTotalH;
+                } 
+                // 優先權 2: 樓層數 x 設定的單層高度
+                else if (way.tags["building:levels"]) {
+                    h = (parseFloat(way.tags["building:levels"]) * singleFloorH) || defTotalH;
+                }
+
+                for (let i = 0; i < pts.length - 1; i++) {
+                    const p1 = pts[i], p2 = pts[i+1];
+                    obj += `v ${p1.x.toFixed(3)} 0 ${(-p1.y).toFixed(3)}\n`;
+                    obj += `v ${p2.x.toFixed(3)} 0 ${(-p2.y).toFixed(3)}\n`;
+                    obj += `v ${p2.x.toFixed(3)} ${h.toFixed(3)} ${(-p2.y).toFixed(3)}\n`;
+                    obj += `v ${p1.x.toFixed(3)} ${h.toFixed(3)} ${(-p1.y).toFixed(3)}\n`;
+                    obj += `f ${vCount} ${vCount+1} ${vCount+2} ${vCount+3}\n`;
+                    vCount += 4;
+                }
+                const topS = vCount;
+                pts.forEach(p => obj += `v ${p.x.toFixed(3)} ${h.toFixed(3)} ${(-p.y).toFixed(3)}\n`);
+                for (let i = 1; i < pts.length - 1; i++) obj += `f ${topS} ${topS + i} ${topS + i + 1}\n`;
+                vCount += pts.length;
+                const botS = vCount;
+                pts.forEach(p => obj += `v ${p.x.toFixed(3)} 0 ${(-p.y).toFixed(3)}\n`);
+                for (let i = 1; i < pts.length - 1; i++) obj += `f ${botS} ${botS + i + 1} ${botS + i}\n`;
+                vCount += pts.length;
+            });
+
+            if (roads.length > 0) {
+                obj += "o Road_System\n";
+                roads.forEach(road => {
+                    const rPts = road.nodes.map(id => nodes[id]).filter(p => !!p);
+                    if (rPts.length < 2) return;
+                    
+                    const currentRoadWidth = getSmartRoadWidth(road.tags, minRoadW);
+                    const halfW = currentRoadWidth / 2;
+
+                    for (let i = 0; i < rPts.length - 1; i++) {
+                        const p1 = rPts[i], p2 = rPts[i+1];
+                        const dx = p2.x - p1.x, dy = p2.y - p1.y;
+                        const len = Math.sqrt(dx*dx + dy*dy);
+                        if (len < 0.01) continue;
+                        const nx = (-dy / len) * halfW, ny = (dx / len) * halfW;
+                        
+                        obj += `v ${(p1.x + nx).toFixed(3)} 0.02 ${(-(p1.y + ny)).toFixed(3)}\n`;
+                        obj += `v ${(p1.x - nx).toFixed(3)} 0.02 ${(-(p1.y - ny)).toFixed(3)}\n`;
+                        obj += `v ${(p2.x - nx).toFixed(3)} 0.02 ${(-(p2.y - ny)).toFixed(3)}\n`;
+                        obj += `v ${(p2.x + nx).toFixed(3)} 0.02 ${(-(p2.y + ny)).toFixed(3)}\n`;
+                        obj += `f ${vCount} ${vCount+1} ${vCount+2} ${vCount+3}\n`;
+                        vCount += 4;
+                    }
+                });
+            }
+            return obj;
+        }
+
+        function download(text, filename) {
+            const blob = new Blob([text], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); 
+            a.href = url; a.download = filename; a.click();
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>
